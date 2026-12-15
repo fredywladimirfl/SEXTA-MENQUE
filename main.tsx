@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 
-const STORAGE_KEY = 'sexta_menque_collections_v3';
+const STORAGE_KEY = 'sexta_menque_collections_v4';
 const originalFetch = window.fetch.bind(window);
 
 // Datos precargados por defecto en cualquier tablet o celular
@@ -66,7 +66,6 @@ function saveDb(db: Record<string, any[]>) {
 function wrapRecord(item: any) {
   const clean = item?.value ? { ...item.value, id: item.id || item.value.id } : { ...item };
   return {
-    ...clean,
     id: clean.id,
     value: clean,
   };
@@ -93,15 +92,16 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (action.includes('list') || action.includes('query') || action.includes('get') || action.includes('find')) {
       let items = db[collection].map(wrapRecord);
       if (args?.id) {
-        items = items.filter((item) => item.id === args.id || item.folio === args.id);
+        items = items.filter((item) => item.id === args.id || item.value?.folio === args.id);
       }
       if (args?.where && typeof args.where === 'object') {
         items = items.filter((item) =>
-          Object.entries(args.where).every(([k, v]) => item[k] === v || item.value?.[k] === v)
+          Object.entries(args.where).every(([k, v]) => item.value?.[k] === v)
         );
       }
-      const result = action.includes('get') && !action.includes('list') ? items[0] || null : items;
-      return new Response(JSON.stringify({ ok: true, result, data: result, records: items, items }), {
+      const listPayload = { records: items, items, total: items.length };
+      const result = action.includes('get') && !action.includes('list') ? items[0] || null : listPayload;
+      return new Response(JSON.stringify({ ok: true, result, data: result, records: items }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -143,7 +143,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       });
     }
 
-    return new Response(JSON.stringify({ ok: true, result: {} }), {
+    return new Response(JSON.stringify({ ok: true, result: { records: [] } }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });
