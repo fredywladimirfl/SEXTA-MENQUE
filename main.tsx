@@ -3,10 +3,10 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 
-const STORAGE_KEY = 'sexta_menque_collections_v2';
+const STORAGE_KEY = 'sexta_menque_collections_v3';
 const originalFetch = window.fetch.bind(window);
 
-// Datos precargados por defecto en cualquier dispositivo
+// Datos precargados por defecto en cualquier tablet o celular
 const DEFAULT_COLLECTIONS: Record<string, any[]> = {
   fichas_voluntarios: [
     {
@@ -63,6 +63,15 @@ function saveDb(db: Record<string, any[]>) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
 }
 
+function wrapRecord(item: any) {
+  const clean = item?.value ? { ...item.value, id: item.id || item.value.id } : { ...item };
+  return {
+    ...clean,
+    id: clean.id,
+    value: clean,
+  };
+}
+
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
 
@@ -80,15 +89,15 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const db = loadDb();
     if (!db[collection]) db[collection] = [];
 
-    // Leer registros (records.list, records.query, records.get, etc.)
+    // Leer registros (records.list, records.query, records.get)
     if (action.includes('list') || action.includes('query') || action.includes('get') || action.includes('find')) {
-      let items = [...db[collection]];
+      let items = db[collection].map(wrapRecord);
       if (args?.id) {
         items = items.filter((item) => item.id === args.id || item.folio === args.id);
       }
       if (args?.where && typeof args.where === 'object') {
         items = items.filter((item) =>
-          Object.entries(args.where).every(([k, v]) => item[k] === v)
+          Object.entries(args.where).every(([k, v]) => item[k] === v || item.value?.[k] === v)
         );
       }
       const result = action.includes('get') && !action.includes('list') ? items[0] || null : items;
@@ -102,19 +111,20 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (action.includes('create') || action.includes('update') || action.includes('upsert') || action.includes('save')) {
       const incoming = args?.value || args?.data || args || {};
       const recordId = args?.id || incoming?.id || (incoming?.folio ? `ficha-${incoming.folio}` : `rec-${Date.now()}`);
-      const record = { ...incoming, id: recordId };
+      const cleanRecord = { ...incoming, id: recordId };
 
       const idx = db[collection].findIndex(
         (item) => item.id === recordId || (incoming?.folio && item.folio === incoming.folio)
       );
       if (idx >= 0) {
-        db[collection][idx] = { ...db[collection][idx], ...record };
+        db[collection][idx] = { ...db[collection][idx], ...cleanRecord };
       } else {
-        db[collection].push(record);
+        db[collection].push(cleanRecord);
       }
       saveDb(db);
 
-      return new Response(JSON.stringify({ ok: true, result: record, data: record, id: recordId }), {
+      const wrapped = wrapRecord(db[collection][idx >= 0 ? idx : db[collection].length - 1]);
+      return new Response(JSON.stringify({ ok: true, result: wrapped, data: wrapped, id: recordId }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
