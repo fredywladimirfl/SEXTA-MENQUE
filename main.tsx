@@ -3,36 +3,48 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 
-// Interceptor local para guardar y cargar datos automáticamente sin servidor externo
-const STORAGE_KEY = 'sexta_menque_db_v1';
+const STORAGE_KEY = 'sexta_menque_actions_db_v1';
 const originalFetch = window.fetch.bind(window);
 
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
 
-  if (url.includes('/api/') || url.startsWith('/')) {
+  if (url.includes('actions')) {
     const db = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-    const method = (init?.method || 'GET').toUpperCase();
+    let payload: any = {};
+    try {
+      if (init?.body && typeof init.body === 'string') {
+        payload = JSON.parse(init.body);
+      }
+    } catch {}
 
-    if (method === 'GET') {
-      if (db[url] !== undefined) {
-        return new Response(JSON.stringify(db[url]), {
+    const actionType = payload?.action || payload?.type || '';
+    const recordId = payload?.id || payload?.voluntarioId || payload?.codigo || payload?.data?.id || payload?.data?.codigo;
+
+    // Si es una lectura inicial o listado, devolvemos lo guardado localmente si existe
+    if (actionType.toLowerCase().includes('get') || actionType.toLowerCase().includes('list') || actionType.toLowerCase().includes('load')) {
+      if (Object.keys(db).length > 0) {
+        return new Response(JSON.stringify({ ok: true, status: 'ok', data: Object.values(db), records: db }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
       }
-    } else if (['POST', 'PUT', 'PATCH'].includes(method)) {
-      try {
-        const bodyData = init?.body ? JSON.parse(init.body as string) : {};
-        db[url] = bodyData;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
-        return new Response(JSON.stringify({ ok: true, data: bodyData }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      } catch {
-        // Si no es JSON, continúa normal
-      }
+    } else if (recordId) {
+      // Si guarda o actualiza una ficha o registro, lo persistimos por su ID (ej. SEXTA-002)
+      db[recordId] = { ...(db[recordId] || {}), ...(payload.data || payload) };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+      return new Response(JSON.stringify({ ok: true, status: 'ok', data: db[recordId] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    } else if (Object.keys(payload).length > 0) {
+      const key = actionType || 'last_state';
+      db[key] = payload;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+      return new Response(JSON.stringify({ ok: true, status: 'ok', data: payload }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
   }
 
